@@ -22,11 +22,13 @@ import {
   Wand2
 } from "lucide-react";
 import type { CSSProperties, FormEvent } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { signIn, signOut, useSession } from "next-auth/react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 type PersonaId = "worker" | "owner" | "creator" | "student" | "home" | "senior";
 type TabId = "home" | "missions" | "prompts" | "challenge" | "community";
 type Difficulty = "easy" | "normal" | "hard";
+type AiProvider = "none" | "anthropic" | "gemini" | "openai";
 
 type Persona = {
   id: PersonaId;
@@ -205,6 +207,36 @@ const seedPosts = [
 
 const weekDays = ["월", "화", "수", "목", "금", "토", "일"];
 const levels = ["처음", "조금 써봄", "업무에 쓰고 싶음"];
+const aiProviders = [
+  {
+    id: "none",
+    label: "미사용",
+    model: "local-coach",
+    placeholder: "API 키 없이 내장 코치 사용",
+    link: ""
+  },
+  {
+    id: "anthropic",
+    label: "Claude",
+    model: "claude-sonnet-4-5",
+    placeholder: "sk-ant-...",
+    link: "https://console.anthropic.com/settings/keys"
+  },
+  {
+    id: "gemini",
+    label: "Gemini",
+    model: "gemini-1.5-flash",
+    placeholder: "Google AI Studio API 키",
+    link: "https://aistudio.google.com/app/apikey"
+  },
+  {
+    id: "openai",
+    label: "ChatGPT",
+    model: "gpt-4o-mini",
+    placeholder: "sk-...",
+    link: "https://platform.openai.com/api-keys"
+  }
+] satisfies Array<{ id: AiProvider; label: string; model: string; placeholder: string; link: string }>;
 const tabs = [
   { id: "home", label: "홈", icon: HomeIcon },
   { id: "missions", label: "미션", icon: Trophy },
@@ -227,19 +259,22 @@ const storageKeys = {
   coach: "duait-coach",
   posts: "duait-posts",
   streakDate: "duait-streak-date",
-  apiKey: "duait-anthropic-api-key",
-  model: "duait-anthropic-model"
+  apiProvider: "duait-api-provider",
+  apiKey: "duait-api-key",
+  model: "duait-api-model"
 };
 
 export default function Home() {
+  const { data: session, status: authStatus } = useSession();
   const [tab, setTab] = useState<TabId>("home");
   const [personaId, setPersonaId] = useState<PersonaId>("worker");
   const [goal, setGoal] = useState(personas[0].defaultGoal);
   const [level, setLevel] = useState(levels[0]);
   const [coach, setCoach] = useState<CoachResult | null>(null);
+  const [apiProvider, setApiProvider] = useState<AiProvider>("none");
   const [apiKey, setApiKey] = useState("");
   const [apiKeyDraft, setApiKeyDraft] = useState("");
-  const [model, setModel] = useState("claude-sonnet-4-5");
+  const [model, setModel] = useState("local-coach");
   const [completed, setCompleted] = useState<number[]>([]);
   const [posts, setPosts] = useState<SavedPost[]>(seedPosts);
   const [postText, setPostText] = useState("");
@@ -249,6 +284,14 @@ export default function Home() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [ready, setReady] = useState(false);
 
+  const profileId = session?.user?.email || "guest";
+  const profileLabel = session?.user?.name || session?.user?.email || "게스트";
+  const selectedProvider = aiProviders.find((provider) => provider.id === apiProvider) ?? aiProviders[0];
+  const scopedKey = useCallback((key: string) => `${key}:${profileId}`, [profileId]);
+  const providerKey = useCallback(
+    (key: string, provider = apiProvider) => `${key}:${profileId}:${provider}`,
+    [apiProvider, profileId]
+  );
   const persona = personas.find((item) => item.id === personaId) ?? personas[0];
   const PersonaIcon = persona.icon;
   const earnedXp = missions
@@ -269,14 +312,19 @@ export default function Home() {
   );
 
   useEffect(() => {
-    const savedPersona = window.localStorage.getItem(storageKeys.persona) as PersonaId | null;
-    const savedGoal = window.localStorage.getItem(storageKeys.goal);
-    const savedLevel = window.localStorage.getItem(storageKeys.level);
-    const savedCompleted = window.localStorage.getItem(storageKeys.completed);
-    const savedCoach = window.localStorage.getItem(storageKeys.coach);
-    const savedPosts = window.localStorage.getItem(storageKeys.posts);
-    const savedApiKey = window.localStorage.getItem(storageKeys.apiKey);
-    const savedModel = window.localStorage.getItem(storageKeys.model);
+    setReady(false);
+    const localScopedKey = (key: string) => `${key}:${profileId}`;
+    const localProviderKey = (key: string, provider: AiProvider) => `${key}:${profileId}:${provider}`;
+    const savedPersona = window.localStorage.getItem(localScopedKey(storageKeys.persona)) as PersonaId | null;
+    const savedGoal = window.localStorage.getItem(localScopedKey(storageKeys.goal));
+    const savedLevel = window.localStorage.getItem(localScopedKey(storageKeys.level));
+    const savedCompleted = window.localStorage.getItem(localScopedKey(storageKeys.completed));
+    const savedCoach = window.localStorage.getItem(localScopedKey(storageKeys.coach));
+    const savedPosts = window.localStorage.getItem(localScopedKey(storageKeys.posts));
+    const savedProvider = window.localStorage.getItem(localScopedKey(storageKeys.apiProvider)) as AiProvider | null;
+    const nextProvider = savedProvider && aiProviders.some((item) => item.id === savedProvider) ? savedProvider : "none";
+    const savedApiKey = window.localStorage.getItem(localProviderKey(storageKeys.apiKey, nextProvider));
+    const savedModel = window.localStorage.getItem(localProviderKey(storageKeys.model, nextProvider));
 
     if (savedPersona && personas.some((item) => item.id === savedPersona)) {
       setPersonaId(savedPersona);
@@ -295,16 +343,20 @@ export default function Home() {
         const parsed = JSON.parse(savedCompleted) as number[];
         setCompleted(parsed.filter((item) => Number.isInteger(item)));
       } catch {
-        window.localStorage.removeItem(storageKeys.completed);
+        window.localStorage.removeItem(localScopedKey(storageKeys.completed));
       }
+    } else {
+      setCompleted([]);
     }
 
     if (savedCoach) {
       try {
         setCoach(JSON.parse(savedCoach) as CoachResult);
       } catch {
-        window.localStorage.removeItem(storageKeys.coach);
+        window.localStorage.removeItem(localScopedKey(storageKeys.coach));
       }
+    } else {
+      setCoach(null);
     }
 
     if (savedPosts) {
@@ -312,41 +364,46 @@ export default function Home() {
         const parsed = JSON.parse(savedPosts) as SavedPost[];
         setPosts([...parsed, ...seedPosts]);
       } catch {
-        window.localStorage.removeItem(storageKeys.posts);
+        window.localStorage.removeItem(localScopedKey(storageKeys.posts));
       }
+    } else {
+      setPosts(seedPosts);
     }
 
+    setApiProvider(nextProvider);
     if (savedApiKey) {
       setApiKey(savedApiKey);
       setApiKeyDraft(savedApiKey);
+    } else {
+      setApiKey("");
+      setApiKeyDraft("");
     }
 
-    if (savedModel) {
-      setModel(savedModel);
-    }
+    setModel(savedModel || aiProviders.find((item) => item.id === nextProvider)?.model || "local-coach");
 
     setReady(true);
-  }, []);
+  }, [profileId]);
 
   useEffect(() => {
     if (!ready) {
       return;
     }
 
-    window.localStorage.setItem(storageKeys.persona, personaId);
-    window.localStorage.setItem(storageKeys.goal, goal);
-    window.localStorage.setItem(storageKeys.level, level);
-    window.localStorage.setItem(storageKeys.completed, JSON.stringify(completed));
+    window.localStorage.setItem(scopedKey(storageKeys.persona), personaId);
+    window.localStorage.setItem(scopedKey(storageKeys.goal), goal);
+    window.localStorage.setItem(scopedKey(storageKeys.level), level);
+    window.localStorage.setItem(scopedKey(storageKeys.completed), JSON.stringify(completed));
     window.localStorage.setItem(
-      storageKeys.posts,
+      scopedKey(storageKeys.posts),
       JSON.stringify(posts.filter((post) => !post.id.startsWith("seed")))
     );
-    window.localStorage.setItem(storageKeys.model, model);
+    window.localStorage.setItem(scopedKey(storageKeys.apiProvider), apiProvider);
+    window.localStorage.setItem(providerKey(storageKeys.model), model);
 
     if (coach) {
-      window.localStorage.setItem(storageKeys.coach, JSON.stringify(coach));
+      window.localStorage.setItem(scopedKey(storageKeys.coach), JSON.stringify(coach));
     }
-  }, [coach, completed, goal, level, model, personaId, posts, ready]);
+  }, [apiProvider, coach, completed, goal, level, model, personaId, posts, profileId, providerKey, ready, scopedKey]);
 
   function selectPersona(id: PersonaId) {
     const nextPersona = personas.find((item) => item.id === id) ?? personas[0];
@@ -370,6 +427,7 @@ export default function Home() {
           persona: persona.label,
           goal,
           level,
+          provider: apiProvider,
           apiKey,
           model
         })
@@ -403,7 +461,7 @@ export default function Home() {
 
   function completeMission(id: number) {
     setCompleted((items) => (items.includes(id) ? items : [...items, id]));
-    window.localStorage.setItem(storageKeys.streakDate, new Date().toISOString().slice(0, 10));
+    window.localStorage.setItem(scopedKey(storageKeys.streakDate), new Date().toISOString().slice(0, 10));
   }
 
   function addPost() {
@@ -427,15 +485,20 @@ export default function Home() {
   }
 
   function resetApp() {
-    Object.values(storageKeys).forEach((key) => window.localStorage.removeItem(key));
+    Object.values(storageKeys).forEach((key) => window.localStorage.removeItem(scopedKey(key)));
+    aiProviders.forEach((provider) => {
+      window.localStorage.removeItem(providerKey(storageKeys.apiKey, provider.id));
+      window.localStorage.removeItem(providerKey(storageKeys.model, provider.id));
+    });
     setCompleted([]);
     setCoach(null);
     setPosts(seedPosts);
     setGoal(persona.defaultGoal);
     setLevel(levels[0]);
+    setApiProvider("none");
     setApiKey("");
     setApiKeyDraft("");
-    setModel("claude-sonnet-4-5");
+    setModel("local-coach");
     setStatus("앱 데이터를 초기화했습니다.");
   }
 
@@ -444,20 +507,31 @@ export default function Home() {
     setApiKey(nextKey);
 
     if (nextKey) {
-      window.localStorage.setItem(storageKeys.apiKey, nextKey);
-      setStatus("Anthropic API 키를 이 브라우저에 저장했습니다.");
+      window.localStorage.setItem(providerKey(storageKeys.apiKey), nextKey);
+      setStatus(`${selectedProvider.label} API 키를 ${profileLabel} 프로필에 저장했습니다.`);
       return;
     }
 
-    window.localStorage.removeItem(storageKeys.apiKey);
-    setStatus("Anthropic API 키를 삭제했습니다. 내장 코치로 동작합니다.");
+    window.localStorage.removeItem(providerKey(storageKeys.apiKey));
+    setStatus(`${selectedProvider.label} API 키를 삭제했습니다.`);
   }
 
   function clearApiKey() {
     setApiKey("");
     setApiKeyDraft("");
-    window.localStorage.removeItem(storageKeys.apiKey);
-    setStatus("Anthropic API 키를 삭제했습니다. 내장 코치로 동작합니다.");
+    window.localStorage.removeItem(providerKey(storageKeys.apiKey));
+    setStatus(`${selectedProvider.label} API 키를 삭제했습니다.`);
+  }
+
+  function changeProvider(provider: AiProvider) {
+    const nextProvider = aiProviders.find((item) => item.id === provider) ?? aiProviders[0];
+    const savedApiKey = window.localStorage.getItem(providerKey(storageKeys.apiKey, provider)) || "";
+    const savedModel = window.localStorage.getItem(providerKey(storageKeys.model, provider)) || nextProvider.model;
+    setApiProvider(provider);
+    setApiKey(savedApiKey);
+    setApiKeyDraft(savedApiKey);
+    setModel(savedModel);
+    setStatus(`${nextProvider.label} 모드로 변경했습니다.`);
   }
 
   return (
@@ -514,6 +588,29 @@ export default function Home() {
                 </div>
               </section>
 
+              <section className="auth-panel">
+                <div className="section-heading">
+                  <h2>로그인 개인화</h2>
+                  <span>{authStatus === "authenticated" ? "로그인됨" : "게스트"}</span>
+                </div>
+                {session?.user ? (
+                  <div className="profile-row">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {session.user.image ? <img src={session.user.image} alt="" /> : <div className="profile-fallback">나</div>}
+                    <div>
+                      <strong>{profileLabel}</strong>
+                      <span>이 계정 전용 목표, 미션, API 키가 이 브라우저에 저장됩니다.</span>
+                    </div>
+                    <button type="button" onClick={() => void signOut()}>로그아웃</button>
+                  </div>
+                ) : (
+                  <div className="login-actions">
+                    <button type="button" onClick={() => void signIn("google")}>Google 로그인</button>
+                    <button type="button" onClick={() => void signIn("kakao")}>카카오 로그인</button>
+                  </div>
+                )}
+              </section>
+
               <form className="coach-form" onSubmit={generateCoach}>
                 <label htmlFor="goal">오늘 AI로 해결하고 싶은 일</label>
                 <textarea id="goal" value={goal} onChange={(event) => setGoal(event.target.value)} />
@@ -537,27 +634,43 @@ export default function Home() {
 
               <section className="api-key-panel">
                 <div className="section-heading">
-                  <h2>내 Anthropic API 키</h2>
-                  <span>{apiKey ? "내 키 사용 중" : "내장 코치 사용 중"}</span>
+                  <h2>AI 제공자 선택</h2>
+                  <span>{apiProvider === "none" ? "API 미사용" : `${selectedProvider.label} 사용`}</span>
                 </div>
-                <input
-                  type="password"
-                  value={apiKeyDraft}
-                  onChange={(event) => setApiKeyDraft(event.target.value)}
-                  placeholder="sk-ant-... API 키 입력"
-                  autoComplete="off"
-                />
-                <select value={model} onChange={(event) => setModel(event.target.value)}>
-                  <option value="claude-sonnet-4-5">claude-sonnet-4-5</option>
-                  <option value="claude-opus-4-5">claude-opus-4-5</option>
-                  <option value="claude-haiku-4-5">claude-haiku-4-5</option>
-                  <option value="claude-3-5-haiku-latest">claude-3-5-haiku-latest</option>
-                </select>
-                <div className="api-actions">
-                  <button type="button" onClick={saveApiKey}>키 저장</button>
-                  <button type="button" onClick={clearApiKey}>삭제</button>
+                <div className="provider-grid">
+                  {aiProviders.map((provider) => (
+                    <button
+                      className={apiProvider === provider.id ? "active" : ""}
+                      key={provider.id}
+                      type="button"
+                      onClick={() => changeProvider(provider.id)}
+                    >
+                      {provider.label}
+                    </button>
+                  ))}
                 </div>
-                <p>키는 서버 DB에 저장하지 않고 이 브라우저에만 저장됩니다. 공용 PC에서는 저장하지 마세요.</p>
+                {apiProvider !== "none" ? (
+                  <>
+                    <input
+                      type="password"
+                      value={apiKeyDraft}
+                      onChange={(event) => setApiKeyDraft(event.target.value)}
+                      placeholder={selectedProvider.placeholder}
+                      autoComplete="off"
+                    />
+                    <input value={model} onChange={(event) => setModel(event.target.value)} placeholder="모델명" />
+                    <div className="api-actions">
+                      <button type="button" onClick={saveApiKey}>키 저장</button>
+                      <button type="button" onClick={clearApiKey}>삭제</button>
+                    </div>
+                    <a className="api-link" href={selectedProvider.link} target="_blank" rel="noreferrer">
+                      {selectedProvider.label} API 키 받으러 가기
+                    </a>
+                    <p>키는 서버 DB에 저장하지 않고 {profileLabel} 프로필의 이 브라우저에만 저장됩니다. 공용 PC에서는 저장하지 마세요.</p>
+                  </>
+                ) : (
+                  <p>API 키 없이 내장 코치로 동작합니다. 비용은 들지 않지만 답변 품질은 외부 AI 모델보다 단순할 수 있습니다.</p>
+                )}
               </section>
 
               <CoachCard
@@ -723,7 +836,7 @@ export default function Home() {
         <h2>이제 입력, 생성, 저장, 완료가 실제로 작동합니다</h2>
         <p>
           두잇AI는 사용자의 목표를 받아 서버 API로 맞춤 질문을 만들고, 미션 완료와 실행 기록을 브라우저에 저장합니다.
-          API 키가 있으면 Claude가 응답하고, 없으면 내장 코치가 계속 동작합니다.
+          사용자는 미사용, Claude, Gemini, ChatGPT 중 원하는 코치를 직접 선택할 수 있습니다.
         </p>
         <div className="concept-list">
           <div>

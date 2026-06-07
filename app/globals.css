@@ -257,6 +257,7 @@ p {
 
 .coach-form,
 .api-key-panel,
+.auth-panel,
 .post-compose {
   display: grid;
   gap: 12px;
@@ -300,6 +301,95 @@ p {
   padding: 16px;
 }
 
+.auth-panel {
+  border: 1px solid rgba(124, 58, 237, 0.16);
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 10px 26px rgba(22, 77, 42, 0.06);
+  margin-top: 16px;
+  padding: 16px;
+}
+
+.profile-row {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.profile-row img,
+.profile-fallback {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+}
+
+.profile-row img {
+  object-fit: cover;
+}
+
+.profile-fallback {
+  display: grid;
+  place-items: center;
+  background: var(--purple);
+  color: #fff;
+  font-weight: 1000;
+}
+
+.profile-row strong,
+.profile-row span {
+  display: block;
+}
+
+.profile-row strong {
+  font-size: 13px;
+}
+
+.profile-row span {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.profile-row button,
+.login-actions button {
+  min-height: 38px;
+  border: 1px solid rgba(124, 58, 237, 0.2);
+  border-radius: 14px;
+  background: rgba(124, 58, 237, 0.08);
+  color: var(--purple);
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 1000;
+}
+
+.login-actions,
+.provider-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.provider-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.provider-grid button {
+  min-height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 1000;
+}
+
+.provider-grid button.active {
+  border-color: var(--green);
+  background: rgba(38, 166, 91, 0.1);
+  color: var(--green-dark);
+}
+
 .api-key-panel input,
 .api-key-panel select {
   width: 100%;
@@ -311,6 +401,18 @@ p {
   color: var(--text);
   padding: 0 12px;
   font-size: 13px;
+}
+
+.api-link {
+  width: fit-content;
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 900;
+  text-decoration: none;
+}
+
+.api-link:hover {
+  text-decoration: underline;
 }
 
 .api-actions {

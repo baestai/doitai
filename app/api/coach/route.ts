@@ -6,6 +6,7 @@ type CoachRequest = {
   persona?: string;
   goal?: string;
   level?: string;
+  provider?: string;
   apiKey?: string;
   model?: string;
 };
@@ -20,6 +21,12 @@ type CoachResponse = {
 };
 
 const fallbackModel = "claude-sonnet-4-5";
+const fallbackModels = {
+  none: "local-coach",
+  anthropic: "claude-sonnet-4-5",
+  openai: "gpt-4o-mini",
+  gemini: "gemini-1.5-flash"
+};
 
 function normalizeText(value: unknown, fallback: string) {
   return typeof value === "string" && value.trim() ? value.trim().slice(0, 240) : fallback;
@@ -74,6 +81,32 @@ function getOutputText(payload: unknown) {
   return response.content?.map((item) => item.text).filter(Boolean).join("\n") ?? "";
 }
 
+function getOpenAiText(payload: unknown) {
+  const response = payload as {
+    choices?: Array<{
+      message?: {
+        content?: string;
+      };
+    }>;
+  };
+
+  return response.choices?.[0]?.message?.content ?? "";
+}
+
+function getGeminiText(payload: unknown) {
+  const response = payload as {
+    candidates?: Array<{
+      content?: {
+        parts?: Array<{
+          text?: string;
+        }>;
+      };
+    }>;
+  };
+
+  return response.candidates?.[0]?.content?.parts?.map((part) => part.text).filter(Boolean).join("\n") ?? "";
+}
+
 function systemPrompt() {
   return [
     "당신은 한국어 AI 왕초보 학습 앱 '두잇AI'의 친절한 AI 코치입니다.",
@@ -106,11 +139,30 @@ export async function POST(request: Request) {
   const persona = normalizeText(body.persona, "AI 왕초보");
   const goal = normalizeText(body.goal, "AI에게 첫 질문하기");
   const level = normalizeText(body.level, "처음");
+  const provider = normalizeText(body.provider, "none");
   const userApiKey = normalizeText(body.apiKey, "");
-  const apiKey = userApiKey || process.env.ANTHROPIC_API_KEY;
-  const model = normalizeText(body.model, process.env.ANTHROPIC_MODEL || fallbackModel);
+  const safeProvider = ["none", "anthropic", "openai", "gemini"].includes(provider) ? provider : "none";
+  const apiKey =
+    userApiKey ||
+    (safeProvider === "anthropic"
+      ? process.env.ANTHROPIC_API_KEY
+      : safeProvider === "openai"
+        ? process.env.OPENAI_API_KEY
+        : safeProvider === "gemini"
+          ? process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY
+          : "");
+  const model = normalizeText(
+    body.model,
+    safeProvider === "anthropic"
+      ? process.env.ANTHROPIC_MODEL || fallbackModels.anthropic
+      : safeProvider === "openai"
+        ? process.env.OPENAI_MODEL || fallbackModels.openai
+        : safeProvider === "gemini"
+          ? process.env.GEMINI_MODEL || fallbackModels.gemini
+          : fallbackModels.none
+  );
 
-  if (!apiKey || apiKey.includes("your-api-key")) {
+  if (safeProvider === "none" || !apiKey || apiKey.includes("your-api-key")) {
     return NextResponse.json(localCoach(persona, goal, level));
   }
 
@@ -118,39 +170,92 @@ export async function POST(request: Request) {
   const timeout = setTimeout(() => controller.abort(), 12000);
 
   try {
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      signal: controller.signal,
-      headers: {
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        model,
-        system: systemPrompt(),
-        messages: [{ role: "user", content: userPrompt(persona, goal, level) }],
-        max_tokens: 1200
-      })
-    });
+    let response: Response;
+    let text = "";
+
+    if (safeProvider === "openai") {
+      response = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "system", content: systemPrompt() },
+            { role: "user", content: userPrompt(persona, goal, level) }
+          ],
+          temperature: 0.4
+        })
+      });
+    } else if (safeProvider === "gemini") {
+      response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          signal: controller.signal,
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            contents: [
+              {
+                role: "user",
+                parts: [{ text: `${systemPrompt()}\n\n${userPrompt(persona, goal, level)}` }]
+              }
+            ],
+            generationConfig: {
+              temperature: 0.4,
+              responseMimeType: "application/json"
+            }
+          })
+        }
+      );
+    } else {
+      response = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          "x-api-key": apiKey,
+          "anthropic-version": "2023-06-01",
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          model,
+          system: systemPrompt(),
+          messages: [{ role: "user", content: userPrompt(persona, goal, level) }],
+          max_tokens: 1200
+        })
+      });
+    }
 
     const payload = await response.json();
 
     if (!response.ok) {
       return NextResponse.json({
         ...localCoach(persona, goal, level),
-        warning: `AI 코치 호출 실패로 내장 코치가 응답했습니다: ${payload?.error?.message ?? "API 오류"}`
+        warning: `AI 코치 호출 실패로 내장 코치가 응답했습니다: ${payload?.error?.message ?? payload?.error?.status ?? "API 오류"}`
       });
     }
 
-    const generated = parseJson(getOutputText(payload));
+    if (safeProvider === "openai") {
+      text = getOpenAiText(payload);
+    } else if (safeProvider === "gemini") {
+      text = getGeminiText(payload);
+    } else {
+      text = getOutputText(payload);
+    }
+
+    const generated = parseJson(text);
 
     return NextResponse.json({
       question: generated.question || localCoach(persona, goal, level).question,
       steps: generated.steps?.slice(0, 3) || localCoach(persona, goal, level).steps,
       checklist: generated.checklist?.slice(0, 3) || localCoach(persona, goal, level).checklist,
       nextMission: generated.nextMission || localCoach(persona, goal, level).nextMission,
-      model
+      model: `${safeProvider}:${model}`
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "알 수 없는 오류";
