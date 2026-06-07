@@ -5,14 +5,14 @@ import {
   BookOpen,
   Briefcase,
   Check,
-  ChevronRight,
   Copy,
   Flame,
   HeartHandshake,
   Home as HomeIcon,
+  Loader2,
   MessageCircleQuestion,
   Play,
-  RefreshCcw,
+  RotateCcw,
   Search,
   Sparkles,
   Star,
@@ -21,7 +21,7 @@ import {
   Users,
   Wand2
 } from "lucide-react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, FormEvent } from "react";
 import { useEffect, useMemo, useState } from "react";
 
 type PersonaId = "worker" | "owner" | "creator" | "student" | "home" | "senior";
@@ -33,8 +33,7 @@ type Persona = {
   label: string;
   icon: typeof Briefcase;
   color: string;
-  firstQuestion: string;
-  mission: string;
+  defaultGoal: string;
 };
 
 type Mission = {
@@ -45,7 +44,6 @@ type Mission = {
   difficulty: Difficulty;
   minutes: number;
   xp: number;
-  done?: boolean;
 };
 
 type PromptCard = {
@@ -55,115 +53,117 @@ type PromptCard = {
   uses: string;
 };
 
+type CoachResult = {
+  question: string;
+  steps: string[];
+  checklist: string[];
+  nextMission: string;
+  model: string;
+  warning?: string;
+};
+
+type SavedPost = {
+  id: string;
+  text: string;
+  createdAt: string;
+};
+
 const personas: Persona[] = [
   {
     id: "worker",
     label: "직장인",
     icon: Briefcase,
     color: "#2563eb",
-    mission: "오늘 업무 3개를 AI에게 정리시키기",
-    firstQuestion:
-      "내가 오늘 해야 할 업무를 더 빠르게 끝내는 방법을 알려줘. 나는 이메일 답장, 보고서 정리, 회의 준비에 시간이 오래 걸려."
+    defaultGoal: "오늘 해야 할 업무를 우선순위대로 정리하고 30분 줄이기"
   },
   {
     id: "owner",
     label: "자영업자",
     icon: Store,
     color: "#f97316",
-    mission: "우리 가게 홍보 문구 만들기",
-    firstQuestion:
-      "우리 가게를 처음 보는 손님이 관심 가질 만한 홍보 문구 5개를 만들어줘. 친근하고 믿음 가는 말투로 부탁해."
+    defaultGoal: "우리 가게를 처음 보는 손님이 오고 싶게 홍보 문구 만들기"
   },
   {
     id: "creator",
     label: "유튜버",
     icon: Sparkles,
     color: "#7c3aed",
-    mission: "영상 제목 10개 뽑아보기",
-    firstQuestion:
-      "내 유튜브 영상 주제를 사람들이 클릭하고 싶게 제목 10개로 바꿔줘. 너무 과장하지 말고 궁금증이 생기게 해줘."
+    defaultGoal: "영상 주제를 클릭하고 싶은 제목 10개로 바꾸기"
   },
   {
     id: "student",
     label: "학생",
     icon: BookOpen,
     color: "#16a34a",
-    mission: "어려운 개념 쉽게 설명받기",
-    firstQuestion:
-      "내가 공부 중인 내용을 중학생도 이해할 수 있게 쉽게 설명해줘. 핵심 요약, 예시, 외우는 팁까지 알려줘."
+    defaultGoal: "어려운 개념을 쉽게 설명받고 외우는 팁 만들기"
   },
   {
     id: "home",
     label: "생활/가정",
     icon: HeartHandshake,
     color: "#db2777",
-    mission: "생활 고민 해결 질문하기",
-    firstQuestion:
-      "내 생활에서 반복되는 불편함을 줄이는 방법을 알려줘. 바로 실천할 수 있는 쉬운 방법 3개로 정리해줘."
+    defaultGoal: "반복되는 생활 불편을 해결할 쉬운 방법 찾기"
   },
   {
     id: "senior",
     label: "시니어",
     icon: Users,
     color: "#0f766e",
-    mission: "AI에게 친절하게 설명받기",
-    firstQuestion:
-      "AI가 처음이라 어렵게 느껴져. 내가 따라 할 수 있도록 아주 천천히, 쉬운 말로 첫 사용법을 알려줘."
+    defaultGoal: "AI 사용법을 아주 쉬운 말로 단계별로 배우기"
   }
 ];
 
 const missions: Mission[] = [
   {
     id: 1,
-    title: "AI에게 첫 질문하기",
+    title: "AI 코치에게 첫 질문 만들기",
     category: "첫걸음",
-    description: "내 상황을 고르고 자동 완성된 질문을 복사해 AI에게 물어보세요.",
+    description: "내 상황과 목표를 입력하고 맞춤 질문을 생성합니다.",
     difficulty: "easy",
     minutes: 3,
-    xp: 20,
-    done: true
+    xp: 20
   },
   {
     id: 2,
-    title: "내 상황 한 줄 더 붙이기",
-    category: "기초",
-    description: "질문 앞에 직업, 목표, 어려운 점을 한 줄로 추가해 답변 품질을 올립니다.",
+    title: "질문 복사해서 AI에 붙여넣기",
+    category: "실행",
+    description: "생성된 질문을 ChatGPT, Claude, Gemini 중 하나에 붙여넣습니다.",
     difficulty: "easy",
     minutes: 5,
     xp: 30
   },
   {
     id: 3,
-    title: "표로 정리해달라고 하기",
+    title: "답변을 표로 다시 정리하기",
     category: "업무",
-    description: "AI 답변을 표, 체크리스트, 단계별 실행안으로 바꿔보세요.",
+    description: "AI 답변이 길면 표, 체크리스트, 오늘 할 일 1개로 줄입니다.",
     difficulty: "normal",
     minutes: 7,
     xp: 45
   },
   {
     id: 4,
-    title: "카톡 답장 대신 써보기",
-    category: "생활",
-    description: "어색한 답장을 AI에게 부드럽고 예의 있게 다듬어달라고 요청합니다.",
+    title: "오늘 해낸 일 기록하기",
+    category: "습관",
+    description: "커뮤니티 탭에 오늘 AI로 해결한 일을 한 줄로 남깁니다.",
     difficulty: "easy",
     minutes: 4,
     xp: 25
   },
   {
     id: 5,
-    title: "업무 메일 초안 만들기",
-    category: "직장",
-    description: "목적, 받는 사람, 원하는 톤을 입력해 메일 초안을 만듭니다.",
+    title: "내 일에 맞는 추가 질문 만들기",
+    category: "심화",
+    description: "AI 답변에서 부족한 부분을 골라 추가 질문을 만듭니다.",
     difficulty: "normal",
     minutes: 8,
     xp: 50
   },
   {
     id: 6,
-    title: "7일 AI 습관 시작",
+    title: "7일 AI 습관 완주하기",
     category: "챌린지",
-    description: "매일 하나씩 AI 질문을 완료하고 연속 학습 불꽃을 지켜보세요.",
+    description: "매일 하나씩 AI 질문을 완료하고 연속 학습을 유지합니다.",
     difficulty: "hard",
     minutes: 10,
     xp: 80
@@ -197,19 +197,20 @@ const prompts: PromptCard[] = [
   }
 ];
 
-const feed = [
-  { name: "김민정", label: "직장인 Lv.4", text: "메일 초안 미션 해봤는데 답장 시간이 확 줄었어요.", stat: "34" },
-  { name: "박성호", label: "자영업 Lv.6", text: "가게 이벤트 문구를 AI랑 만들었더니 손님 반응이 좋았습니다.", stat: "51" },
-  { name: "이서윤", label: "시니어 Lv.2", text: "어려운 단어를 쉽게 풀어달라고 하니 드디어 AI가 덜 무서워졌어요.", stat: "27" }
+const seedPosts = [
+  { id: "seed-1", text: "메일 초안 미션으로 답장 시간이 확 줄었어요.", createdAt: "오늘" },
+  { id: "seed-2", text: "가게 이벤트 문구를 AI랑 만들었더니 바로 쓸 수 있었습니다.", createdAt: "어제" },
+  { id: "seed-3", text: "어려운 단어를 쉽게 풀어달라고 하니 AI가 덜 무서워졌어요.", createdAt: "2일 전" }
 ];
 
 const weekDays = ["월", "화", "수", "목", "금", "토", "일"];
+const levels = ["처음", "조금 써봄", "업무에 쓰고 싶음"];
 const tabs = [
   { id: "home", label: "홈", icon: HomeIcon },
   { id: "missions", label: "미션", icon: Trophy },
   { id: "prompts", label: "프롬프트", icon: Wand2 },
   { id: "challenge", label: "챌린지", icon: Flame },
-  { id: "community", label: "함께", icon: Users }
+  { id: "community", label: "기록", icon: Users }
 ] satisfies { id: TabId; label: string; icon: typeof HomeIcon }[];
 
 const difficultyLabel: Record<Difficulty, string> = {
@@ -218,55 +219,38 @@ const difficultyLabel: Record<Difficulty, string> = {
   hard: "도전"
 };
 
+const storageKeys = {
+  persona: "duait-persona",
+  goal: "duait-goal",
+  level: "duait-level",
+  completed: "duait-completed",
+  coach: "duait-coach",
+  posts: "duait-posts",
+  streakDate: "duait-streak-date"
+};
+
 export default function Home() {
   const [tab, setTab] = useState<TabId>("home");
   const [personaId, setPersonaId] = useState<PersonaId>("worker");
-  const [copied, setCopied] = useState("");
+  const [goal, setGoal] = useState(personas[0].defaultGoal);
+  const [level, setLevel] = useState(levels[0]);
+  const [coach, setCoach] = useState<CoachResult | null>(null);
+  const [completed, setCompleted] = useState<number[]>([]);
+  const [posts, setPosts] = useState<SavedPost[]>(seedPosts);
+  const [postText, setPostText] = useState("");
   const [search, setSearch] = useState("");
-  const [completed, setCompleted] = useState<number[]>([1]);
+  const [copied, setCopied] = useState("");
+  const [status, setStatus] = useState("");
+  const [isGenerating, setIsGenerating] = useState(false);
   const [ready, setReady] = useState(false);
-
-  useEffect(() => {
-    const savedPersona = window.localStorage.getItem("duait-persona") as PersonaId | null;
-    const savedCompleted = window.localStorage.getItem("duait-completed");
-
-    if (savedPersona && personas.some((item) => item.id === savedPersona)) {
-      setPersonaId(savedPersona);
-    }
-
-    if (savedCompleted) {
-      try {
-        const parsed = JSON.parse(savedCompleted) as number[];
-        if (Array.isArray(parsed)) {
-          setCompleted(parsed.filter((item) => Number.isInteger(item)));
-        }
-      } catch {
-        window.localStorage.removeItem("duait-completed");
-      }
-    }
-
-    setReady(true);
-  }, []);
-
-  useEffect(() => {
-    if (!ready) {
-      return;
-    }
-
-    window.localStorage.setItem("duait-persona", personaId);
-  }, [personaId, ready]);
-
-  useEffect(() => {
-    if (!ready) {
-      return;
-    }
-
-    window.localStorage.setItem("duait-completed", JSON.stringify(completed));
-  }, [completed, ready]);
 
   const persona = personas.find((item) => item.id === personaId) ?? personas[0];
   const PersonaIcon = persona.icon;
-  const progress = Math.round(((completed.length + 4) / 12) * 100);
+  const earnedXp = missions
+    .filter((mission) => completed.includes(mission.id))
+    .reduce((sum, mission) => sum + mission.xp, 0);
+  const progress = Math.min(Math.round((earnedXp / 250) * 100), 100);
+  const streak = Math.min(completed.length + posts.filter((post) => !post.id.startsWith("seed")).length, 7);
 
   const filteredPrompts = useMemo(
     () =>
@@ -279,6 +263,116 @@ export default function Home() {
     [search]
   );
 
+  useEffect(() => {
+    const savedPersona = window.localStorage.getItem(storageKeys.persona) as PersonaId | null;
+    const savedGoal = window.localStorage.getItem(storageKeys.goal);
+    const savedLevel = window.localStorage.getItem(storageKeys.level);
+    const savedCompleted = window.localStorage.getItem(storageKeys.completed);
+    const savedCoach = window.localStorage.getItem(storageKeys.coach);
+    const savedPosts = window.localStorage.getItem(storageKeys.posts);
+
+    if (savedPersona && personas.some((item) => item.id === savedPersona)) {
+      setPersonaId(savedPersona);
+    }
+
+    if (savedGoal) {
+      setGoal(savedGoal);
+    }
+
+    if (savedLevel && levels.includes(savedLevel)) {
+      setLevel(savedLevel);
+    }
+
+    if (savedCompleted) {
+      try {
+        const parsed = JSON.parse(savedCompleted) as number[];
+        setCompleted(parsed.filter((item) => Number.isInteger(item)));
+      } catch {
+        window.localStorage.removeItem(storageKeys.completed);
+      }
+    }
+
+    if (savedCoach) {
+      try {
+        setCoach(JSON.parse(savedCoach) as CoachResult);
+      } catch {
+        window.localStorage.removeItem(storageKeys.coach);
+      }
+    }
+
+    if (savedPosts) {
+      try {
+        const parsed = JSON.parse(savedPosts) as SavedPost[];
+        setPosts([...parsed, ...seedPosts]);
+      } catch {
+        window.localStorage.removeItem(storageKeys.posts);
+      }
+    }
+
+    setReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!ready) {
+      return;
+    }
+
+    window.localStorage.setItem(storageKeys.persona, personaId);
+    window.localStorage.setItem(storageKeys.goal, goal);
+    window.localStorage.setItem(storageKeys.level, level);
+    window.localStorage.setItem(storageKeys.completed, JSON.stringify(completed));
+    window.localStorage.setItem(
+      storageKeys.posts,
+      JSON.stringify(posts.filter((post) => !post.id.startsWith("seed")))
+    );
+
+    if (coach) {
+      window.localStorage.setItem(storageKeys.coach, JSON.stringify(coach));
+    }
+  }, [coach, completed, goal, level, personaId, posts, ready]);
+
+  function selectPersona(id: PersonaId) {
+    const nextPersona = personas.find((item) => item.id === id) ?? personas[0];
+    setPersonaId(id);
+
+    if (!goal.trim() || goal === persona.defaultGoal) {
+      setGoal(nextPersona.defaultGoal);
+    }
+  }
+
+  async function generateCoach(event?: FormEvent) {
+    event?.preventDefault();
+    setIsGenerating(true);
+    setStatus("AI 코치가 맞춤 질문을 만들고 있습니다.");
+
+    try {
+      const response = await fetch("/api/coach", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          persona: persona.label,
+          goal,
+          level
+        })
+      });
+
+      const data = (await response.json()) as CoachResult;
+
+      if (!response.ok) {
+        throw new Error("AI 코치 호출에 실패했습니다.");
+      }
+
+      setCoach(data);
+      completeMission(1);
+      setStatus(data.warning ?? `${data.model}로 맞춤 질문을 만들었습니다.`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "알 수 없는 오류가 발생했습니다.";
+      setStatus(message);
+    } finally {
+      setIsGenerating(false);
+    }
+  }
+
   function copyText(text: string, label: string) {
     if (navigator.clipboard) {
       void navigator.clipboard.writeText(text);
@@ -290,11 +384,42 @@ export default function Home() {
 
   function completeMission(id: number) {
     setCompleted((items) => (items.includes(id) ? items : [...items, id]));
+    window.localStorage.setItem(storageKeys.streakDate, new Date().toISOString().slice(0, 10));
+  }
+
+  function addPost() {
+    const text = postText.trim();
+
+    if (!text) {
+      return;
+    }
+
+    setPosts((items) => [
+      {
+        id: crypto.randomUUID(),
+        text,
+        createdAt: "방금"
+      },
+      ...items
+    ]);
+    setPostText("");
+    completeMission(4);
+    setStatus("오늘의 AI 실행 기록을 저장했습니다.");
+  }
+
+  function resetApp() {
+    Object.values(storageKeys).forEach((key) => window.localStorage.removeItem(key));
+    setCompleted([]);
+    setCoach(null);
+    setPosts(seedPosts);
+    setGoal(persona.defaultGoal);
+    setLevel(levels[0]);
+    setStatus("앱 데이터를 초기화했습니다.");
   }
 
   return (
     <main className="duait-shell">
-      <section className="phone-app" aria-label="두잇AI 모바일 앱 프로토타입">
+      <section className="phone-app" aria-label="두잇AI 실제 작동 앱">
         <header className="app-header">
           <div className="brand-lockup">
             <div className="brand-mark">두</div>
@@ -305,7 +430,7 @@ export default function Home() {
           </div>
           <div className="xp-pill">
             <Star size={15} fill="currentColor" />
-            1,240 XP
+            {earnedXp.toLocaleString("ko-KR")} XP
           </div>
         </header>
 
@@ -314,12 +439,12 @@ export default function Home() {
             <>
               <section className="hero-card">
                 <div className="hero-copy">
-                  <span>오늘의 첫걸음</span>
-                  <h1>AI에게 처음 물어볼 질문을 만들어드릴게요</h1>
-                  <p>직업이나 상황을 고르면 바로 복사해서 쓸 수 있는 첫 질문이 완성됩니다.</p>
+                  <span>실제 AI 코치</span>
+                  <h1>목표를 입력하면 오늘 쓸 질문을 만들어드려요</h1>
+                  <p>맞춤 질문, 실행 단계, 체크리스트가 저장됩니다.</p>
                 </div>
-                <button className="hero-play" onClick={() => copyText(persona.firstQuestion, "첫 질문")}>
-                  <Play size={18} fill="currentColor" />
+                <button className="hero-play" onClick={() => void generateCoach()} disabled={isGenerating}>
+                  {isGenerating ? <Loader2 className="spin" size={18} /> : <Play size={18} fill="currentColor" />}
                 </button>
               </section>
 
@@ -335,7 +460,7 @@ export default function Home() {
                       <button
                         className={`persona-card ${personaId === item.id ? "active" : ""}`}
                         key={item.id}
-                        onClick={() => setPersonaId(item.id)}
+                        onClick={() => selectPersona(item.id)}
                         style={{ "--persona": item.color } as CSSProperties}
                       >
                         <Icon size={19} />
@@ -346,69 +471,46 @@ export default function Home() {
                 </div>
               </section>
 
-              <section className="first-question-card">
-                <div className="question-topline">
-                  <div className="persona-bubble" style={{ background: persona.color }}>
-                    <PersonaIcon size={18} />
-                  </div>
-                  <div>
-                    <span>Lv.1 미션</span>
-                    <strong>{persona.mission}</strong>
-                  </div>
-                </div>
-                <p>{persona.firstQuestion}</p>
-                <button className="primary-action" onClick={() => copyText(persona.firstQuestion, "첫 질문")}>
-                  <Copy size={17} />
-                  이 질문 복사하기
-                </button>
-              </section>
-
-              <section className="progress-card">
-                <div className="section-heading">
-                  <h2>이번 주 학습 현황</h2>
-                  <span>5일 연속</span>
-                </div>
-                <div className="streak-row">
-                  {weekDays.map((day, index) => (
-                    <div className={`streak-day ${index < 5 ? "done" : ""} ${index === 4 ? "today" : ""}`} key={day}>
-                      <span>{day}</span>
-                      <Check size={13} />
-                    </div>
+              <form className="coach-form" onSubmit={generateCoach}>
+                <label htmlFor="goal">오늘 AI로 해결하고 싶은 일</label>
+                <textarea id="goal" value={goal} onChange={(event) => setGoal(event.target.value)} />
+                <div className="level-chips">
+                  {levels.map((item) => (
+                    <button
+                      className={level === item ? "active" : ""}
+                      key={item}
+                      type="button"
+                      onClick={() => setLevel(item)}
+                    >
+                      {item}
+                    </button>
                   ))}
                 </div>
-                <div className="level-row">
-                  <div>
-                    <strong>레벨 2 · AI 입문자</strong>
-                    <span>다음 레벨까지 {100 - progress}%</span>
-                  </div>
-                  <div className="level-ring">{progress}%</div>
-                </div>
-                <div className="progress-track">
-                  <div style={{ width: `${progress}%` }} />
-                </div>
-              </section>
+                <button className="primary-action" type="submit" disabled={isGenerating}>
+                  {isGenerating ? <Loader2 className="spin" size={17} /> : <Wand2 size={17} />}
+                  맞춤 질문 생성
+                </button>
+              </form>
 
-              <section>
-                <div className="section-heading">
-                  <h2>오늘의 추천 미션</h2>
-                  <button onClick={() => setTab("missions")}>전체 보기</button>
-                </div>
-                {missions.slice(1, 3).map((mission) => (
-                  <MissionCard
-                    key={mission.id}
-                    mission={mission}
-                    completed={completed.includes(mission.id)}
-                    onComplete={completeMission}
-                  />
-                ))}
-              </section>
+              <CoachCard
+                coach={coach}
+                persona={persona}
+                icon={PersonaIcon}
+                onCopy={(text) => {
+                  copyText(text, "AI 질문");
+                  completeMission(2);
+                }}
+              />
+
+              <ProgressCard progress={progress} streak={streak} completed={completed.length} />
+              {status && <div className="status-note">{status}</div>}
             </>
           )}
 
           {tab === "missions" && (
             <section>
               <div className="page-title">
-                <span>두잇AI 로드맵</span>
+                <span>저장되는 로드맵</span>
                 <h1>매일 하나씩 깨는 AI 미션</h1>
               </div>
               {missions.map((mission) => (
@@ -440,7 +542,12 @@ export default function Home() {
                     <p>{prompt.prompt}</p>
                     <div>
                       <small>{prompt.uses}명 사용</small>
-                      <button onClick={() => copyText(prompt.prompt, prompt.title)}>
+                      <button
+                        onClick={() => {
+                          copyText(prompt.prompt, prompt.title);
+                          completeMission(2);
+                        }}
+                      >
                         <Copy size={15} />
                         복사
                       </button>
@@ -461,23 +568,23 @@ export default function Home() {
                 <div className="challenge-medal">
                   <Award size={36} />
                 </div>
-                <h2>첫 질문 마스터 챌린지</h2>
-                <p>7일 동안 매일 하나의 질문을 완성하면 “AI 생활러” 뱃지를 획득합니다.</p>
+                <h2>{streak >= 7 ? "7일 챌린지 완료" : "첫 질문 마스터 챌린지"}</h2>
+                <p>미션 완료와 실행 기록이 저장됩니다. 7칸을 채우면 AI 생활러 뱃지를 획득합니다.</p>
                 <div className="challenge-days">
                   {[1, 2, 3, 4, 5, 6, 7].map((day) => (
-                    <span className={day <= 5 ? "done" : ""} key={day}>
+                    <span className={day <= streak ? "done" : ""} key={day}>
                       {day}
                     </span>
                   ))}
                 </div>
-                <button className="primary-action">
+                <button className="primary-action" onClick={() => setTab("home")}>
                   <Flame size={17} />
                   오늘 챌린지 계속하기
                 </button>
               </div>
               <div className="badge-grid">
-                {["첫 질문", "3일 연속", "업무 해결", "프롬프트 복사", "AI 생활러", "질문 고수"].map((badge, index) => (
-                  <div className={`badge-card ${index < 3 ? "earned" : ""}`} key={badge}>
+                {["첫 질문", "프롬프트 복사", "실행 기록", "미션 3개", "AI 생활러", "질문 고수"].map((badge, index) => (
+                  <div className={`badge-card ${index < Math.min(completed.length, 6) ? "earned" : ""}`} key={badge}>
                     <Trophy size={20} />
                     <span>{badge}</span>
                   </div>
@@ -489,26 +596,33 @@ export default function Home() {
           {tab === "community" && (
             <section>
               <div className="page-title">
-                <span>함께 성장하기</span>
+                <span>내 기기에 저장</span>
                 <h1>오늘 AI로 해낸 일</h1>
               </div>
-              <button className="post-box">
-                <MessageCircleQuestion size={19} />
-                오늘 AI에게 무엇을 물어봤나요?
-              </button>
-              {feed.map((item) => (
-                <article className="feed-card" key={item.name}>
+              <div className="post-compose">
+                <textarea
+                  value={postText}
+                  onChange={(event) => setPostText(event.target.value)}
+                  placeholder="예: AI에게 블로그 제목 10개를 뽑아달라고 해서 하나를 골랐어요."
+                />
+                <button className="primary-action" onClick={addPost}>
+                  <MessageCircleQuestion size={17} />
+                  기록 저장
+                </button>
+              </div>
+              {posts.map((item) => (
+                <article className="feed-card" key={item.id}>
                   <div>
-                    <div className="feed-avatar">{item.name.slice(0, 1)}</div>
+                    <div className="feed-avatar">{item.id.startsWith("seed") ? "두" : "나"}</div>
                     <div>
-                      <strong>{item.name}</strong>
-                      <span>{item.label}</span>
+                      <strong>{item.id.startsWith("seed") ? "두잇AI 사용자" : "내 기록"}</strong>
+                      <span>{item.createdAt}</span>
                     </div>
                   </div>
                   <p>{item.text}</p>
                   <button>
                     <Sparkles size={15} />
-                    도움돼요 {item.stat}
+                    실행 완료
                   </button>
                 </article>
               ))}
@@ -537,32 +651,134 @@ export default function Home() {
       </section>
 
       <aside className="concept-panel">
-        <span className="eyebrow">AI beginner habit app</span>
-        <h2>AI가 처음인 사람도 오늘 하나는 해내게 만드는 앱</h2>
+        <span className="eyebrow">working MVP</span>
+        <h2>이제 입력, 생성, 저장, 완료가 실제로 작동합니다</h2>
         <p>
-          두잇AI는 강의보다 성공 경험을 먼저 줍니다. 사용자는 상황을 고르고, 첫 질문을 복사하고,
-          XP와 연속 학습으로 매일 돌아옵니다.
+          두잇AI는 사용자의 목표를 받아 서버 API로 맞춤 질문을 만들고, 미션 완료와 실행 기록을 브라우저에 저장합니다.
+          API 키가 있으면 Claude가 응답하고, 없으면 내장 코치가 계속 동작합니다.
         </p>
         <div className="concept-list">
           <div>
-            <strong>첫 화면</strong>
-            <span>AI에게 첫 질문하기</span>
+            <strong>생성</strong>
+            <span>/api/coach에서 맞춤 질문 생성</span>
           </div>
           <div>
-            <strong>핵심 루프</strong>
-            <span>미션 완료 · XP · 스트릭 · 뱃지</span>
+            <strong>저장</strong>
+            <span>목표, 레벨, XP, 미션, 기록 유지</span>
           </div>
           <div>
-            <strong>수익화</strong>
-            <span>프리미엄 미션팩 · 직장/장사/콘텐츠 코스</span>
+            <strong>배포</strong>
+            <span>Vercel에서 Next.js 앱으로 실행</span>
           </div>
         </div>
-        <button className="reset-preview" onClick={() => window.location.reload()}>
-          <RefreshCcw size={17} />
-          프로토타입 다시 보기
+        <button className="reset-preview" onClick={resetApp}>
+          <RotateCcw size={17} />
+          내 앱 데이터 초기화
         </button>
       </aside>
     </main>
+  );
+}
+
+function CoachCard({
+  coach,
+  persona,
+  icon: Icon,
+  onCopy
+}: {
+  coach: CoachResult | null;
+  persona: Persona;
+  icon: typeof Briefcase;
+  onCopy: (text: string) => void;
+}) {
+  if (!coach) {
+    return (
+      <section className="first-question-card empty-coach">
+        <div className="question-topline">
+          <div className="persona-bubble" style={{ background: persona.color }}>
+            <Icon size={18} />
+          </div>
+          <div>
+            <span>아직 생성 전</span>
+            <strong>{persona.label} 맞춤 AI 질문을 만들어보세요</strong>
+          </div>
+        </div>
+        <p>위에 목표를 입력하고 “맞춤 질문 생성”을 누르면 실제로 저장되는 첫 질문과 실행 단계가 만들어집니다.</p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="first-question-card">
+      <div className="question-topline">
+        <div className="persona-bubble" style={{ background: persona.color }}>
+          <Icon size={18} />
+        </div>
+        <div>
+          <span>AI 코치 결과 · {coach.model}</span>
+          <strong>{persona.label} 맞춤 첫 질문</strong>
+        </div>
+      </div>
+      <p>{coach.question}</p>
+      <button className="primary-action" onClick={() => onCopy(coach.question)}>
+        <Copy size={17} />
+        이 질문 복사하기
+      </button>
+      <div className="coach-steps">
+        <strong>실행 단계</strong>
+        {coach.steps.map((step, index) => (
+          <span key={step}>
+            {index + 1}. {step}
+          </span>
+        ))}
+      </div>
+      <div className="coach-checklist">
+        {coach.checklist.map((item) => (
+          <label key={item}>
+            <input type="checkbox" />
+            {item}
+          </label>
+        ))}
+      </div>
+      <div className="next-mission">다음 미션: {coach.nextMission}</div>
+    </section>
+  );
+}
+
+function ProgressCard({
+  progress,
+  streak,
+  completed
+}: {
+  progress: number;
+  streak: number;
+  completed: number;
+}) {
+  return (
+    <section className="progress-card">
+      <div className="section-heading">
+        <h2>이번 주 학습 현황</h2>
+        <span>{streak}일 진행</span>
+      </div>
+      <div className="streak-row">
+        {weekDays.map((day, index) => (
+          <div className={`streak-day ${index < streak ? "done" : ""} ${index + 1 === streak ? "today" : ""}`} key={day}>
+            <span>{day}</span>
+            <Check size={13} />
+          </div>
+        ))}
+      </div>
+      <div className="level-row">
+        <div>
+          <strong>레벨 {Math.max(1, Math.ceil(completed / 2))} · AI 입문자</strong>
+          <span>완료 미션 {completed}개</span>
+        </div>
+        <div className="level-ring">{progress}%</div>
+      </div>
+      <div className="progress-track">
+        <div style={{ width: `${progress}%` }} />
+      </div>
+    </section>
   );
 }
 
@@ -584,8 +800,8 @@ function MissionCard({
       <h2>{mission.title}</h2>
       <p>{mission.description}</p>
       <button onClick={() => onComplete(mission.id)}>
-        {completed ? <Check size={16} /> : <ChevronRight size={16} />}
-        {completed ? "완료됨" : "미션 시작"}
+        <Check size={16} />
+        {completed ? "완료됨" : "완료 처리"}
       </button>
     </article>
   );

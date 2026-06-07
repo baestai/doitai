@@ -32,12 +32,18 @@ body {
 }
 
 button,
-input {
+input,
+textarea {
   font: inherit;
 }
 
 button {
   cursor: pointer;
+}
+
+button:disabled {
+  cursor: wait;
+  opacity: 0.72;
 }
 
 h1,
@@ -227,11 +233,13 @@ p {
 .persona-panel,
 .first-question-card,
 .progress-card,
+.coach-form,
 .mission-card,
 .prompt-card,
 .challenge-card,
 .feed-card,
-.post-box {
+.post-box,
+.post-compose {
   border: 1px solid var(--line);
   border-radius: 18px;
   background: var(--surface);
@@ -241,9 +249,65 @@ p {
 .persona-panel,
 .first-question-card,
 .progress-card,
+.coach-form,
 .challenge-card {
   margin-top: 16px;
   padding: 16px;
+}
+
+.coach-form,
+.post-compose {
+  display: grid;
+  gap: 12px;
+}
+
+.coach-form label {
+  color: #2f4335;
+  font-size: 13px;
+  font-weight: 1000;
+}
+
+.coach-form textarea,
+.post-compose textarea {
+  width: 100%;
+  min-height: 96px;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  outline: 0;
+  background: #fff;
+  color: var(--text);
+  padding: 12px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.coach-form textarea:focus,
+.post-compose textarea:focus {
+  border-color: rgba(38, 166, 91, 0.55);
+  box-shadow: 0 0 0 4px rgba(38, 166, 91, 0.1);
+}
+
+.level-chips {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.level-chips button {
+  min-height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 1000;
+}
+
+.level-chips button.active {
+  border-color: var(--green);
+  background: rgba(38, 166, 91, 0.1);
+  color: var(--green-dark);
 }
 
 .section-heading {
@@ -350,6 +414,54 @@ p {
   padding: 12px;
 }
 
+.empty-coach p {
+  border-left-color: var(--line);
+  background: #fafdfa;
+}
+
+.coach-steps,
+.coach-checklist {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.coach-steps strong {
+  font-size: 13px;
+}
+
+.coach-steps span,
+.next-mission {
+  border: 1px solid rgba(38, 166, 91, 0.16);
+  border-radius: 12px;
+  background: rgba(38, 166, 91, 0.06);
+  color: #2f4335;
+  padding: 9px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.coach-checklist label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.coach-checklist input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--green);
+}
+
+.next-mission {
+  margin-top: 14px;
+  color: var(--green-dark);
+  font-weight: 900;
+}
+
 .primary-action,
 .mission-card button,
 .prompt-card button {
@@ -368,6 +480,16 @@ p {
 
 .primary-action {
   width: 100%;
+}
+
+.spin {
+  animation: spin 850ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .streak-row {
@@ -668,6 +790,23 @@ p {
   padding: 0 10px;
   font-size: 12px;
   font-weight: 900;
+}
+
+.post-compose {
+  padding: 14px;
+  margin-bottom: 12px;
+}
+
+.status-note {
+  border: 1px solid rgba(37, 99, 235, 0.16);
+  border-radius: 14px;
+  background: rgba(37, 99, 235, 0.07);
+  color: #1d4ed8;
+  padding: 11px 12px;
+  margin-top: 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 800;
 }
 
 .bottom-tabs {
