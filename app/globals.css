@@ -256,6 +256,7 @@ p {
 }
 
 .coach-form,
+.api-key-panel,
 .post-compose {
   display: grid;
   gap: 12px;
@@ -283,9 +284,62 @@ p {
 }
 
 .coach-form textarea:focus,
+.api-key-panel input:focus,
+.api-key-panel select:focus,
 .post-compose textarea:focus {
   border-color: rgba(38, 166, 91, 0.55);
   box-shadow: 0 0 0 4px rgba(38, 166, 91, 0.1);
+}
+
+.api-key-panel {
+  border: 1px solid rgba(37, 99, 235, 0.16);
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 10px 26px rgba(22, 77, 42, 0.06);
+  margin-top: 16px;
+  padding: 16px;
+}
+
+.api-key-panel input,
+.api-key-panel select {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  outline: 0;
+  background: #fff;
+  color: var(--text);
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.api-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.api-actions button {
+  min-height: 40px;
+  border: 1px solid rgba(38, 166, 91, 0.22);
+  border-radius: 14px;
+  background: rgba(38, 166, 91, 0.08);
+  color: var(--green-dark);
+  font-size: 12px;
+  font-weight: 1000;
+}
+
+.api-actions button:last-child {
+  border-color: rgba(249, 115, 22, 0.22);
+  background: rgba(249, 115, 22, 0.08);
+  color: #b45309;
+}
+
+.api-key-panel p {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+  margin-bottom: 0;
 }
 
 .level-chips {

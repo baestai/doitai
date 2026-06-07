@@ -226,7 +226,9 @@ const storageKeys = {
   completed: "duait-completed",
   coach: "duait-coach",
   posts: "duait-posts",
-  streakDate: "duait-streak-date"
+  streakDate: "duait-streak-date",
+  apiKey: "duait-anthropic-api-key",
+  model: "duait-anthropic-model"
 };
 
 export default function Home() {
@@ -235,6 +237,9 @@ export default function Home() {
   const [goal, setGoal] = useState(personas[0].defaultGoal);
   const [level, setLevel] = useState(levels[0]);
   const [coach, setCoach] = useState<CoachResult | null>(null);
+  const [apiKey, setApiKey] = useState("");
+  const [apiKeyDraft, setApiKeyDraft] = useState("");
+  const [model, setModel] = useState("claude-sonnet-4-5");
   const [completed, setCompleted] = useState<number[]>([]);
   const [posts, setPosts] = useState<SavedPost[]>(seedPosts);
   const [postText, setPostText] = useState("");
@@ -270,6 +275,8 @@ export default function Home() {
     const savedCompleted = window.localStorage.getItem(storageKeys.completed);
     const savedCoach = window.localStorage.getItem(storageKeys.coach);
     const savedPosts = window.localStorage.getItem(storageKeys.posts);
+    const savedApiKey = window.localStorage.getItem(storageKeys.apiKey);
+    const savedModel = window.localStorage.getItem(storageKeys.model);
 
     if (savedPersona && personas.some((item) => item.id === savedPersona)) {
       setPersonaId(savedPersona);
@@ -309,6 +316,15 @@ export default function Home() {
       }
     }
 
+    if (savedApiKey) {
+      setApiKey(savedApiKey);
+      setApiKeyDraft(savedApiKey);
+    }
+
+    if (savedModel) {
+      setModel(savedModel);
+    }
+
     setReady(true);
   }, []);
 
@@ -325,11 +341,12 @@ export default function Home() {
       storageKeys.posts,
       JSON.stringify(posts.filter((post) => !post.id.startsWith("seed")))
     );
+    window.localStorage.setItem(storageKeys.model, model);
 
     if (coach) {
       window.localStorage.setItem(storageKeys.coach, JSON.stringify(coach));
     }
-  }, [coach, completed, goal, level, personaId, posts, ready]);
+  }, [coach, completed, goal, level, model, personaId, posts, ready]);
 
   function selectPersona(id: PersonaId) {
     const nextPersona = personas.find((item) => item.id === id) ?? personas[0];
@@ -352,7 +369,9 @@ export default function Home() {
         body: JSON.stringify({
           persona: persona.label,
           goal,
-          level
+          level,
+          apiKey,
+          model
         })
       });
 
@@ -414,7 +433,31 @@ export default function Home() {
     setPosts(seedPosts);
     setGoal(persona.defaultGoal);
     setLevel(levels[0]);
+    setApiKey("");
+    setApiKeyDraft("");
+    setModel("claude-sonnet-4-5");
     setStatus("앱 데이터를 초기화했습니다.");
+  }
+
+  function saveApiKey() {
+    const nextKey = apiKeyDraft.trim();
+    setApiKey(nextKey);
+
+    if (nextKey) {
+      window.localStorage.setItem(storageKeys.apiKey, nextKey);
+      setStatus("Anthropic API 키를 이 브라우저에 저장했습니다.");
+      return;
+    }
+
+    window.localStorage.removeItem(storageKeys.apiKey);
+    setStatus("Anthropic API 키를 삭제했습니다. 내장 코치로 동작합니다.");
+  }
+
+  function clearApiKey() {
+    setApiKey("");
+    setApiKeyDraft("");
+    window.localStorage.removeItem(storageKeys.apiKey);
+    setStatus("Anthropic API 키를 삭제했습니다. 내장 코치로 동작합니다.");
   }
 
   return (
@@ -491,6 +534,31 @@ export default function Home() {
                   맞춤 질문 생성
                 </button>
               </form>
+
+              <section className="api-key-panel">
+                <div className="section-heading">
+                  <h2>내 Anthropic API 키</h2>
+                  <span>{apiKey ? "내 키 사용 중" : "내장 코치 사용 중"}</span>
+                </div>
+                <input
+                  type="password"
+                  value={apiKeyDraft}
+                  onChange={(event) => setApiKeyDraft(event.target.value)}
+                  placeholder="sk-ant-... API 키 입력"
+                  autoComplete="off"
+                />
+                <select value={model} onChange={(event) => setModel(event.target.value)}>
+                  <option value="claude-sonnet-4-5">claude-sonnet-4-5</option>
+                  <option value="claude-opus-4-5">claude-opus-4-5</option>
+                  <option value="claude-haiku-4-5">claude-haiku-4-5</option>
+                  <option value="claude-3-5-haiku-latest">claude-3-5-haiku-latest</option>
+                </select>
+                <div className="api-actions">
+                  <button type="button" onClick={saveApiKey}>키 저장</button>
+                  <button type="button" onClick={clearApiKey}>삭제</button>
+                </div>
+                <p>키는 서버 DB에 저장하지 않고 이 브라우저에만 저장됩니다. 공용 PC에서는 저장하지 마세요.</p>
+              </section>
 
               <CoachCard
                 coach={coach}

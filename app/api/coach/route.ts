@@ -6,6 +6,8 @@ type CoachRequest = {
   persona?: string;
   goal?: string;
   level?: string;
+  apiKey?: string;
+  model?: string;
 };
 
 type CoachResponse = {
@@ -104,8 +106,9 @@ export async function POST(request: Request) {
   const persona = normalizeText(body.persona, "AI 왕초보");
   const goal = normalizeText(body.goal, "AI에게 첫 질문하기");
   const level = normalizeText(body.level, "처음");
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  const model = process.env.ANTHROPIC_MODEL || fallbackModel;
+  const userApiKey = normalizeText(body.apiKey, "");
+  const apiKey = userApiKey || process.env.ANTHROPIC_API_KEY;
+  const model = normalizeText(body.model, process.env.ANTHROPIC_MODEL || fallbackModel);
 
   if (!apiKey || apiKey.includes("your-api-key")) {
     return NextResponse.json(localCoach(persona, goal, level));
